@@ -95,7 +95,7 @@ def render_video():
 
     # Render cinematic vertical video.
     subtitle_filter = (
-        "subtitles=subtitles.srt:"
+        "subtitles=output/subtitles.srt:"
         "force_style='FontName=DejaVu Sans,"
         "FontSize=22,"
         "Bold=1,"
