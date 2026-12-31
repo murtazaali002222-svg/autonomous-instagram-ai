@@ -73,6 +73,20 @@ jobs:
       - name: Render vertical Reel
         run: python production/render_video.py
 
+      
+      - name: Upload finished Reel
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: finished-instagram-reel
+          path: |
+            output/final_reel.mp4
+            output/voiceover.mp3
+            output/subtitles.srt
+          if-no-files-found: error
+          retention-days: 7
+
+      
       - name: Mark idea completed
         if: success()
         env:
@@ -97,14 +111,4 @@ jobs:
             -H "Content-Type: application/json" \
             -d "{\"id\":\"${{ steps.idea.outputs.idea_id }}\",\"status\":\"idea\"}"
 
-      - name: Upload finished Reel
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: finished-instagram-reel
-          path: |
-            output/final_reel.mp4
-            output/voiceover.mp3
-            output/subtitles.srt
-          if-no-files-found: error
-          retention-days: 7
+
