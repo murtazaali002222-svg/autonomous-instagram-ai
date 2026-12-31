@@ -8,46 +8,77 @@ permissions:
   contents: read
 
 jobs:
-  fetch-reel-idea:
+  produce-reel:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
-      - name: Connect to Cloudflare Worker
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r production/requirements.txt
+
+      - name: Retrieve next Reel idea
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
         run: |
           set -e
 
-          RESPONSE=$(curl --fail-with-body -sS \
+          mkdir -p output
+
+          curl --fail-with-body -sS \
             -X POST "$WORKER_URL/next-idea" \
-            -H "Authorization: Bearer $ADMIN_TOKEN")
+            -H "Authorization: Bearer $ADMIN_TOKEN" \
+            -o output/idea.json
 
-          export IDEA_RESPONSE="$RESPONSE"
-
-          python3 - <<'PY'
+          python - <<'PY'
           import json
-          import os
-          import sys
 
-          data = json.loads(os.environ["IDEA_RESPONSE"])
+          with open("output/idea.json", encoding="utf-8") as f:
+              data = json.load(f)
 
           if data.get("status") != "success":
-              print("Worker response:", data.get("message", "Unknown error"))
-              sys.exit(1)
+              raise SystemExit(f"Worker error: {data}")
 
           idea = data.get("idea", {})
 
-          required = ["id", "title", "hook", "script", "caption"]
-
-          for field in required:
+          for field in ("id", "title", "script", "caption"):
               if not idea.get(field):
-                  print("Missing field:", field)
-                  sys.exit(1)
+                  raise SystemExit(f"Missing idea field: {field}")
 
-          print("GitHub successfully connected to Cloudflare.")
-          print("Reel idea retrieved and validated.")
+          print("Idea retrieved:", idea["title"])
           print("Idea ID:", idea["id"])
-          print("Title:", idea["title"])
-          print("Status: Ready for production")
           PY
+
+      - name: Generate AI voiceover and subtitles
+        run: |
+          python production/generate_voice.py
+
+      - name: Render vertical Reel
+        run: |
+          python production/render_video.py
+
+      - name: Upload finished Reel
+        uses: actions/upload-artifact@v4
+        with:
+          name: finished-instagram-reel
+          path: |
+            output/final_reel.mp4
+            output/voiceover.mp3
+            output/subtitles.srt
+          if-no-files-found: error
+          retention-days: 7
