@@ -1,0 +1,53 @@
+
+name: Reel Production Pipeline
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-reel-idea:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Connect to Cloudflare Worker
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          set -e
+
+          RESPONSE=$(curl --fail-with-body -sS \
+            -X POST "$WORKER_URL/next-idea" \
+            -H "Authorization: Bearer $ADMIN_TOKEN")
+
+          export IDEA_RESPONSE="$RESPONSE"
+
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          data = json.loads(os.environ["IDEA_RESPONSE"])
+
+          if data.get("status") != "success":
+              print("Worker response:", data.get("message", "Unknown error"))
+              sys.exit(1)
+
+          idea = data.get("idea", {})
+
+          required = ["id", "title", "hook", "script", "caption"]
+
+          for field in required:
+              if not idea.get(field):
+                  print("Missing field:", field)
+                  sys.exit(1)
+
+          print("GitHub successfully connected to Cloudflare.")
+          print("Reel idea retrieved and validated.")
+          print("Idea ID:", idea["id"])
+          print("Title:", idea["title"])
+          print("Status: Ready for production")
+          PY
