@@ -32,12 +32,12 @@ jobs:
           pip install -r production/requirements.txt
 
       - name: Retrieve next Reel idea
+        id: idea
         env:
           WORKER_URL: ${{ secrets.WORKER_URL }}
           ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
         run: |
           set -e
-
           mkdir -p output
 
           curl --fail-with-body -sS \
@@ -47,6 +47,7 @@ jobs:
 
           python - <<'PY'
           import json
+          import os
 
           with open("output/idea.json", encoding="utf-8") as f:
               data = json.load(f)
@@ -54,25 +55,50 @@ jobs:
           if data.get("status") != "success":
               raise SystemExit(f"Worker error: {data}")
 
-          idea = data.get("idea", {})
+          idea = data["idea"]
 
           for field in ("id", "title", "script", "caption"):
               if not idea.get(field):
-                  raise SystemExit(f"Missing idea field: {field}")
+                  raise SystemExit(f"Missing field: {field}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"idea_id={idea['id']}\n")
 
           print("Idea retrieved:", idea["title"])
-          print("Idea ID:", idea["id"])
           PY
 
       - name: Generate AI voiceover and subtitles
-        run: |
-          python production/generate_voice.py
+        run: python production/generate_voice.py
 
       - name: Render vertical Reel
+        run: python production/render_video.py
+
+      - name: Mark idea completed
+        if: success()
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
         run: |
-          python production/render_video.py
+          curl --fail-with-body -sS \
+            -X POST "$WORKER_URL/idea-status" \
+            -H "Authorization: Bearer $ADMIN_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"id\":\"${{ steps.idea.outputs.idea_id }}\",\"status\":\"completed\"}"
+
+      - name: Restore idea if production fails
+        if: failure() && steps.idea.outputs.idea_id != ''
+        env:
+          WORKER_URL: ${{ secrets.WORKER_URL }}
+          ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+        run: |
+          curl --fail-with-body -sS \
+            -X POST "$WORKER_URL/idea-status" \
+            -H "Authorization: Bearer $ADMIN_TOKEN" \
+            -H "Content-Type: application/json" \
+            -d "{\"id\":\"${{ steps.idea.outputs.idea_id }}\",\"status\":\"idea\"}"
 
       - name: Upload finished Reel
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: finished-instagram-reel
